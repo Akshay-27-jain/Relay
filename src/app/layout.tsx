@@ -8,6 +8,10 @@ export const metadata: Metadata = {
   title: "Relay — AI-Mediated Thinking Coaching",
   description:
     "Multi-user coaching platform where a Coach's approved intent shapes AI-mediated Socratic practice for a Learner without a direct chat channel.",
+  robots: {
+    index: false,
+    follow: false,
+  },
 };
 
 export const dynamic = "force-dynamic";
