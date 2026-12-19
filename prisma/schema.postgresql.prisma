@@ -1,0 +1,130 @@
+// Relay Prisma Schema — PostgreSQL (production / Vercel / Neon / Supabase)
+// To deploy with PostgreSQL, copy this file over prisma/schema.prisma or run:
+//   prisma generate --schema=prisma/schema.postgresql.prisma
+//   prisma db push --schema=prisma/schema.postgresql.prisma
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id        String   @id @default(cuid())
+  email     String   @unique
+  name      String
+  role      String   // "COACH" | "LEARNER"
+  createdAt DateTime @default(now())
+
+  coachPairings   Pairing[]   @relation("CoachPairings")
+  learnerPairings Pairing[]   @relation("LearnerPairings")
+  attempts        Attempt[]
+  coachNotes      CoachNote[]
+  overrides       Override[]
+}
+
+model Pairing {
+  id        String   @id @default(cuid())
+  coachId   String
+  learnerId String
+  createdAt DateTime @default(now())
+
+  coach   User    @relation("CoachPairings", fields: [coachId], references: [id], onDelete: Cascade)
+  learner User    @relation("LearnerPairings", fields: [learnerId], references: [id], onDelete: Cascade)
+  briefs  Brief[]
+
+  @@unique([coachId, learnerId])
+}
+
+model Brief {
+  id              String   @id @default(cuid())
+  pairingId       String
+  skill           String
+  intentStatement String
+  goodLooksLike   String
+  coachingStyle   String
+  dontDoListJson  String
+  createdAt       DateTime @default(now())
+
+  pairing     Pairing      @relation(fields: [pairingId], references: [id], onDelete: Cascade)
+  intentCards IntentCard[]
+}
+
+model IntentCard {
+  id         String    @id @default(cuid())
+  briefId    String
+  status     String    @default("DRAFT")
+  cardJson   String
+  approvedAt DateTime?
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+
+  brief      Brief       @relation(fields: [briefId], references: [id], onDelete: Cascade)
+  challenges Challenge[]
+}
+
+model Challenge {
+  id              String   @id @default(cuid())
+  intentCardId    String
+  type            String
+  roundNumber     Int      @default(1)
+  title           String
+  scenario        String
+  promptQuestion  String
+  contextUsedJson String?
+  aiSource        String   @default("gemini")
+  createdAt       DateTime @default(now())
+
+  intentCard IntentCard @relation(fields: [intentCardId], references: [id], onDelete: Cascade)
+  attempts   Attempt[]
+}
+
+model Attempt {
+  id               String    @id @default(cuid())
+  challengeId      String
+  learnerId        String
+  status           String    @default("DRAFT")
+  firstDraft       String    @default("")
+  probesJson       String    @default("[]")
+  probeAnswersJson String    @default("[]")
+  revision         String    @default("")
+  aiScoresJson     String?
+  finalScoresJson  String?
+  aiSource         String?
+  createdAt        DateTime  @default(now())
+  completedAt      DateTime?
+
+  challenge Challenge   @relation(fields: [challengeId], references: [id], onDelete: Cascade)
+  learner   User        @relation(fields: [learnerId], references: [id], onDelete: Cascade)
+  notes     CoachNote[]
+  overrides Override[]
+}
+
+model CoachNote {
+  id        String   @id @default(cuid())
+  attemptId String
+  coachId   String
+  content   String
+  createdAt DateTime @default(now())
+
+  attempt Attempt @relation(fields: [attemptId], references: [id], onDelete: Cascade)
+  coach   User    @relation(fields: [coachId], references: [id], onDelete: Cascade)
+}
+
+model Override {
+  id            String   @id @default(cuid())
+  attemptId     String
+  coachId       String
+  criterionKey  String
+  stage         String   @default("REVISION")
+  previousScore Int
+  newScore      Int
+  reason        String
+  createdAt     DateTime @default(now())
+
+  attempt Attempt @relation(fields: [attemptId], references: [id], onDelete: Cascade)
+  coach   User    @relation(fields: [coachId], references: [id], onDelete: Cascade)
+}
