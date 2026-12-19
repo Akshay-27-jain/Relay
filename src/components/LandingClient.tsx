@@ -71,16 +71,15 @@ export function LandingClient({
         <div className="lg:col-span-7 space-y-5">
           <div className="inline-flex items-center gap-2 rounded-full border border-teal-200 bg-teal-50 px-3 py-1 text-xs font-medium text-teal-800">
             <ShieldCheck className="h-3.5 w-3.5" />
-            AI-mediated coaching · Zero direct chat
+            AI-mediated coaching, no direct chat
           </div>
 
           <h1 className="text-3xl font-bold tracking-tight text-zinc-900 sm:text-5xl sm:leading-[1.1]">
-            Sharpen how someone thinks — without ever talking directly.
+            Coach how someone thinks without talking to them directly.
           </h1>
 
           <p className="max-w-xl text-base leading-relaxed text-zinc-600">
-            In <strong>Relay</strong>, a Coach defines intent and approves a structured{" "}
-            <strong>Intent Card</strong>. An AI layer translates that approved card into workplace scenarios, Socratic probes, and rubric-based feedback for the Learner — while tracking whether first-draft thinking genuinely improves.
+            In Relay, a coach defines what they want to improve and approves an Intent Card. An AI layer turns that card into workplace scenarios, Socratic questions, and rubric feedback for the learner, while tracking whether first drafts get sharper over time.
           </p>
 
           <div className="grid grid-cols-1 gap-3 pt-2 sm:grid-cols-3">

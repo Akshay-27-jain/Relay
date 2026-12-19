@@ -1,156 +1,128 @@
 # Relay
 
-**AI-mediated thinking-coaching platform** where **User A (Coach)** sharpens how **User B (Learner)** thinks — with **zero direct messaging** between them. An AI layer sits strictly in the middle, governed by a coach-approved **Intent Card**.
+Relay is a small coaching web app where a Coach (User A) helps a Learner (User B) get sharper at reasoning without ever chatting with them directly. An AI layer sits between the two, and the coach controls how it behaves through an approved **Intent Card**.
 
-> **Disclaimer:** Relay simulates workplace/business reasoning practice only. It does not provide medical, therapeutic, legal, or personal-life advice.
+Note: Relay is strictly for workplace and business reasoning practice. It is not medical, therapy, or personal life advice.
 
----
+## Why I built it this way
 
-## Architecture
+The main risk in AI-mediated coaching is drift: the coach has a clear goal in mind, but once an LLM takes over, it either gives the answer away or grades answers based on writing polish instead of actual thinking.
+
+To prevent that, I treated the Intent Card as a hard gate rather than a nice-to-have prompt:
+1. The coach writes a short brief (skill, intent, what good looks like, coaching style, and a don't-do list).
+2. Gemini turns that brief into a structured `DRAFT` Intent Card with a 4-criterion rubric.
+3. The learner cannot see anything or start a challenge until the coach edits and approves that card (enforced in the API routes, not just hidden in the UI).
+4. Once approved, that exact Intent Card JSON gets injected into every follow-up prompt (challenge generation, Socratic probes, scoring, and feedback).
+5. When a coach overrides an AI score or leaves a note, both are saved and passed into the next challenge prompt so the AI adjusts over time.
+
+## How it works
 
 ```mermaid
 flowchart LR
-  subgraph Coach["User A · Coach (Asha)"]
-    B["Coaching Brief<br/>(skill, intent, style, don't-do)"]
-    IC["Intent Card Review & Edit<br/>(4-criterion rubric 1–4)"]
-    OV["Attempt Review<br/>(Score Overrides + One-way Note)"]
+  subgraph Coach["Coach (Asha)"]
+    B["Brief"]
+    IC["Edit & approve Intent Card"]
+    OV["Score overrides & notes"]
   end
 
-  subgraph Gate["Approval Gate"]
-    AP{"Status:<br/>APPROVED?"}
+  subgraph AI["Server-side AI (Gemini)"]
+    G1["Intent Card generator"]
+    G2["Scenario generator"]
+    G3["Socratic probes (2-3 Qs)"]
+    G4["Rubric scorer"]
   end
 
-  subgraph AI["Server-side AI Layer (Gemini)"]
-    G1["Intent Card Generator<br/>(Zod validated + retry)"]
-    G2["Challenge Generator<br/>(Baseline / Parallel / Follow-up)"]
-    G3["Socratic Probe Generator<br/>(2–3 Qs, no answers)"]
-    G4["Rubric Evaluator<br/>(reasoning moves only)"]
+  subgraph Learner["Learner (Ravi)"]
+    L1["Draft"]
+    L2["Probes"]
+    L3["Revise"]
+    L4["Feedback & progress"]
   end
 
-  subgraph Learner["User B · Learner (Ravi)"]
-    L1["1. Draft"]
-    L2["2. Probes"]
-    L3["3. Revise"]
-    L4["4. Feedback & Progress"]
-  end
-
-  B --> G1 --> IC --> AP
-  AP -- "DRAFT (blocked)" --> IC
-  AP -- "APPROVED (fixed context)" --> G2 --> L1
-  AP -.-> G3
-  AP -.-> G4
+  B --> G1 --> IC
+  IC -- "Only when APPROVED" --> G2 --> L1
+  IC -.-> G3
+  IC -.-> G4
   L1 --> G3 --> L2 --> L3 --> G4 --> L4
   L4 --> OV
-  OV -- "Notes + Overrides<br/>feed next round" --> G2
-  OV -- "Override Rate<br/>(calibration)" --> Coach
+  OV -- "Feeds next round" --> G2
 ```
 
----
+## What's inside
 
-## Key Features
-- **Coach approval gate:** Server-side checks ensure `DRAFT` Intent Cards and unapproved challenges can never be accessed by learners.
-- **Intent Card as fixed system context:** Every post-approval AI call embeds the approved Intent Card JSON verbatim.
-- **Strict structured JSON + retry:** Gemini outputs are extracted, validated with Zod (exact 4 rubric keys, integer 1–4 bounds), and retried up to 3 times with error feedback on invalid JSON.
-- **Measurement built in:**
-  - Baseline vs. latest rubric scores per criterion (Recharts)
-  - **Revision lift** (`revised − firstDraft`)
-  - **First-draft trend** across rounds
-  - **Coach override rate** (AI calibration signal on Coach dashboard)
-- **Honest AI transparency:** Every AI-generated element is labeled (`AI-generated` or `AI-generated · Demo mode`). Errors show a visible banner and **Retry** button.
+- **Coach side (`/coach`)**: Dashboard with KPIs, two Recharts graphs, override rate, brief builder (`/coach/brief`), editable Intent Card approval screen (`/coach/intent/[id]`), and side-by-side attempt review (`/coach/attempts/[id]`) with score overrides and one-way notes.
+- **Learner side (`/learner`)**: Active approved skill, challenge list, 4-step flow (`/learner/challenge/[id]`: Draft, Probes, Revise, Feedback), and progress page (`/learner/progress`) with baseline vs. latest rubric scores, first-draft trend, and revision lift.
+- **Structured AI pipeline (`src/lib/ai/`)**: Uses Gemini JSON mode, validates every output with Zod against the exact 4 rubric keys and 1-4 integer bounds, and retries up to 3 times if the JSON comes back invalid. Errors show a clear banner with a Retry button.
+- **Honest AI labeling**: Every AI-generated scenario, probe, score, and feedback block has an `AI-generated` badge. If no `GEMINI_API_KEY` is set and `DEMO_AI_MODE=true` is turned on for local review, outputs use deterministic fallback fixtures clearly stamped `AI-generated · Demo mode`.
 
----
+## Demo accounts
 
-## Demo Accounts
 Seeded automatically by `npm run db:setup`:
 
-| Role | Name | Email | What to try |
-| --- | --- | --- | --- |
-| Coach (User A) | **Asha** | `asha@relay.demo` | Dashboard, New Brief, Intent Card approval, Attempt overrides & notes |
-| Learner (User B) | **Ravi** | `ravi@relay.demo` | 4-step challenge flow, parallel challenge, Progress charts |
+| Role | Name | Email |
+| --- | --- | --- |
+| Coach | Asha | `asha@relay.demo` |
+| Learner | Ravi | `ravi@relay.demo` |
 
-Use the **Switch role** button in the top navigation bar at any time to flip between Asha and Ravi in one click, or sign in with your own name/email.
+There is a **Switch role** button in the top bar so you can jump between Asha and Ravi in one click, or you can sign in with any name and email.
 
----
-
-## Local Setup
+## Run locally
 
 ```bash
-# 1. Install dependencies
 npm install
-
-# 2. Configure environment
 cp .env.example .env.local
 # Add GEMINI_API_KEY for live Gemini calls.
-# Or set DEMO_AI_MODE="true" for offline demo mode without an API key.
+# For offline review without a key, set DEMO_AI_MODE="true" in .env.local.
 
-# 3. Also set DATABASE_URL in .env for Prisma CLI (SQLite local default)
-# DATABASE_URL="file:./dev.db"
-
-# 4. Generate Prisma client, push schema, and seed demo data
 npm run db:setup
-
-# 5. Start the dev server
 npm run dev
 ```
 
 Open `http://localhost:3000`.
 
-### Run Unit Tests
+Tests:
 ```bash
 npm test
 ```
 
-Tests cover:
-- Intent Card schema validation (`tests/schemas.test.ts`)
-- Scoring-JSON validation (range checks, missing/duplicate/unknown criterion keys, fenced JSON extraction)
-- Improvement metrics (`tests/metrics.test.ts`): revision lift, per-criterion delta, override application, deduplicated coach override rate, baseline-vs-latest & first-draft trend, empty-state safety
+The test suite covers Intent Card and scoring JSON validation (`tests/schemas.test.ts`) plus revision lift, override application, override rate, and trend calculations (`tests/metrics.test.ts`).
 
----
+## Deploying to Vercel
 
-## Vercel Deployment (PostgreSQL)
-
-Relay uses SQLite locally with validated JSON string columns so the exact same models work cleanly on PostgreSQL without type drift.
-
-### Exact Deploy Steps
-1. Provision a PostgreSQL database (Vercel Postgres, Neon, or Supabase) and copy the connection URL (`DATABASE_URL`).
-2. Swap the active Prisma schema to PostgreSQL before building in production (or commit the swap on your deploy branch):
+1. Create a PostgreSQL database (Vercel Postgres, Neon, or Supabase) and grab the connection string.
+2. Switch Prisma to the PostgreSQL schema:
    ```bash
    cp prisma/schema.postgresql.prisma prisma/schema.prisma
    ```
-3. Push the repo to GitHub and import it into Vercel.
-4. Set these **Environment Variables** in Vercel Project Settings → Environment Variables:
-   - `DATABASE_URL` — your PostgreSQL connection string (`postgresql://...`)
-   - `GEMINI_API_KEY` — Google AI Studio Gemini API key
-   - `GEMINI_MODEL` — `gemini-2.5-flash` (optional; default is `gemini-2.5-flash`)
-   - `DEMO_AI_MODE` — `false` (keep `false` in production so real Gemini errors surface clearly)
-   - `SESSION_SECRET` — random 32+ byte secret (`openssl rand -base64 32`)
-5. Deploy. Vercel runs `npm run build` (`prisma generate && next build`).
-6. Run schema push and seed once against production PostgreSQL:
+3. Push the repo to GitHub and import it in Vercel.
+4. Add these env vars in Vercel:
+   - `DATABASE_URL` (`postgresql://...`)
+   - `GEMINI_API_KEY` (your Google AI Studio key, server-side only)
+   - `GEMINI_MODEL` (`gemini-2.5-flash`)
+   - `DEMO_AI_MODE` (`false`)
+   - `SESSION_SECRET` (random string, e.g. `openssl rand -base64 32`)
+5. Deploy, then run schema push and seed once against Postgres:
    ```bash
    DATABASE_URL="postgresql://..." npx prisma db push
    DATABASE_URL="postgresql://..." npm run db:seed
    ```
 
----
+## Docs
 
-## Deliverables Included
-- [DEMO_SCRIPT.md](./DEMO_SCRIPT.md) — 90-second walkthrough covering both roles
-- [ONE_PAGER.md](./ONE_PAGER.md) — Product rationale, decisions, measurement, assumptions, next steps
-- [.env.example](./.env.example) — Required & optional env vars
-- `prisma/schema.prisma` (SQLite local) & `prisma/schema.postgresql.prisma` (PostgreSQL prod)
-
----
+- [ONE_PAGER.md](./ONE_PAGER.md) — product overview, tradeoffs, and measurement model
+- [APPROACH.md](./APPROACH.md) — how I built this, what I changed along the way, and how I used AI tools
+- [DEMO_SCRIPT.md](./DEMO_SCRIPT.md) — 90-second walkthrough outline for recording the video
 
 ## Assumptions
-1. One active approved Intent Card per coach-learner pairing drives the learner's challenge track; older cards remain accessible in the coach dashboard.
-2. Auth is intentionally lightweight (signed HTTP-only cookie + demo switcher) for rapid review; production would swap in Auth.js/Clerk.
-3. All JSON fields are stored as validated strings (`String`) for 100% SQLite ↔ PostgreSQL portability.
-4. Coach override rate computes distinct overridden `REVISION` criteria divided by total AI-scored `REVISION` criteria across completed attempts (4 per attempt).
-5. Because `GEMINI_API_KEY` is optional in offline reviewer environments, `DEMO_AI_MODE=true` provides deterministic structured outputs that still pass the exact same Zod validator and are clearly badged `AI-generated · Demo mode`.
 
-## What I'd Do Next
-- Turn coach overrides into a golden prompt-regression test suite.
-- Add Auth.js/Clerk + multi-org coach cohorts and explicit learner invitations.
-- Add adaptive follow-up challenge routing targeting each learner's weakest criterion.
-- Track Gemini latency, retry counts, and token cost per round in an ops panel.
-- Add a dual-grader consistency check to catch ambiguous rubric descriptors automatically.
+- One active approved Intent Card per coach-learner pair drives the current track; older cards stay viewable in the coach dashboard.
+- Auth is intentionally simple (signed HTTP-only cookie and demo switcher) so reviewers can test both sides quickly. A real rollout would use Auth.js or Clerk.
+- JSON fields are stored as validated strings in Prisma so the exact same models work on SQLite locally and PostgreSQL in production.
+- Coach override rate counts distinct overridden `REVISION` criteria divided by total AI-scored `REVISION` criteria across completed attempts (4 per attempt).
+
+## What I'd do next
+
+- Save coach overrides as a regression eval set to test rubric scoring stability whenever prompts or models change.
+- Add real auth, team workspaces, and coach invitations for multiple pairs.
+- Automatically generate follow-up scenarios aimed at whichever rubric criterion is lagging.
+- Log Gemini latency, token cost, and JSON retry counts per round.
